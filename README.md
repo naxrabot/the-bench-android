@@ -10,12 +10,8 @@ The Android app for [The Bench](https://thebench.mbrew.studio).
 ## Making a new app release
 
 1. Change the code and push to `main` (GitHub test-builds it — see the **Actions** tab).
-2. Tag a version, higher than the last one:
-   ```
-   git tag v1.0.1
-   git push origin v1.0.1
-   ```
-3. GitHub builds a signed APK and publishes it under **Releases**. Installed apps offer it within minutes.
+2. When you want to release it, change `version.txt` to a higher number (e.g. `1.0.1`) and push.
+3. GitHub builds a signed APK and publishes it under **Releases** as `v1.0.1`. Installed apps offer it next time they open.
 
 Only the app shell needs releases (back button, saving, update checker, etc.). Game changes just go to the server as usual.
 
