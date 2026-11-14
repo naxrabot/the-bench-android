@@ -1,0 +1,71 @@
+name: Build APK
+
+# Push a tag like v1.0.1 → GitHub builds a signed APK and publishes it as a Release.
+# Installed apps see the new Release and offer the update with a pop-up.
+# Pushing to main (no tag) just test-builds, so you can see it compiles.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Work out version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=0.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Unpack signing key
+        env:
+          KEY_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/bench.jks"
+            echo "BENCH_KEYSTORE_FILE=$RUNNER_TEMP/bench.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret - building unsigned"
+          fi
+
+      - name: Build
+        env:
+          BENCH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: gradle --no-daemon assembleRelease -PappVersionName=${{ steps.ver.outputs.name }}
+
+      - name: Collect APK
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "Built: $APK"
+          cp "$APK" the-bench.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: the-bench-apk
+          path: the-bench.apk
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: the-bench.apk
+          generate_release_notes: true

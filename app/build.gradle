@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Version comes from the git tag when GitHub builds it (v1.2.3 → 1.2.3); falls back for local builds.
+def appVersionName = project.findProperty('appVersionName') ?: '1.0.0'
+def parts = appVersionName.tokenize('.').collect { it.replaceAll('[^0-9]', '') ?: '0' }
+while (parts.size() < 3) parts << '0'
+def appVersionCode = parts[0].toInteger() * 10000 + parts[1].toInteger() * 100 + parts[2].toInteger()
+def updateRepo = project.findProperty('updateRepo') ?: 'naxrabot/the-bench-android'
+def gameUrl = project.findProperty('gameUrl') ?: 'https://thebench.mbrew.studio/'
+
+android {
+    namespace 'studio.mbrew.thebench'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'studio.mbrew.thebench'
+        minSdk 24
+        targetSdk 34
+        versionCode appVersionCode
+        versionName appVersionName
+        buildConfigField 'String', 'UPDATE_REPO', "\"${updateRepo}\""
+        buildConfigField 'String', 'GAME_URL', "\"${gameUrl}\""
+    }
+
+    signingConfigs {
+        release {
+            def ks = System.getenv('BENCH_KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('BENCH_KEYSTORE_PASSWORD')
+                keyAlias 'thebench'
+                keyPassword System.getenv('BENCH_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('BENCH_KEYSTORE_FILE')) signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures { buildConfig true }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}
