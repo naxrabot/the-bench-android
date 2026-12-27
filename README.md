@@ -35,3 +35,16 @@ Keep a backup of the key. **Every release must be signed with the same key**, or
 | `window.benchBack()` *(game side)* | Called on the back button; return `true` if the game closed something |
 
 The app's user agent ends with `TheBenchApp/<version>`.
+
+## The Bench Offline (second app)
+
+The same project also builds **The Bench Offline** (`studio.mbrew.thebench.offline`, shown as "Bench Offline").
+The game's files are inside the app (`app/src/offline/assets/game`), so it runs with no connection:
+painting, saving and exporting only - no accounts, wall, rooms, crews, chat or XP. It installs alongside the online app.
+
+- Download: the newest release tagged `offline-v…` under **Releases** (marked "Pre-release" so the online app's updates ignore it).
+- It updates itself the same way as the online app, from those `offline-v…` releases, whenever the phone is online.
+- To put a newer game into it:
+  1. `python3 tools/sync-offline.py <the-bench/public> <node_modules/three>`
+  2. raise the number in `offline-version.txt`
+  3. commit and push to `main`

@@ -7,6 +7,11 @@ def appVersionName = project.findProperty('appVersionName') ?: '1.0.0'
 def parts = appVersionName.tokenize('.').collect { it.replaceAll('[^0-9]', '') ?: '0' }
 while (parts.size() < 3) parts << '0'
 def appVersionCode = parts[0].toInteger() * 10000 + parts[1].toInteger() * 100 + parts[2].toInteger()
+// the offline edition has its own version number (offline-version.txt)
+def offVersionName = project.findProperty('offlineVersionName') ?: '1.0.0'
+def offParts = offVersionName.tokenize('.').collect { it.replaceAll('[^0-9]', '') ?: '0' }
+while (offParts.size() < 3) offParts << '0'
+def offVersionCode = offParts[0].toInteger() * 10000 + offParts[1].toInteger() * 100 + offParts[2].toInteger()
 def updateRepo = project.findProperty('updateRepo') ?: 'naxrabot/the-bench-android'
 def gameUrl = project.findProperty('gameUrl') ?: 'https://thebench.mbrew.studio/'
 
@@ -22,6 +27,22 @@ android {
         versionName appVersionName
         buildConfigField 'String', 'UPDATE_REPO', "\"${updateRepo}\""
         buildConfigField 'String', 'GAME_URL', "\"${gameUrl}\""
+    }
+
+    // two apps from one project: "online" loads the live site, "offline" carries the game inside it
+    flavorDimensions 'mode'
+    productFlavors {
+        online {
+            dimension 'mode'
+            buildConfigField 'boolean', 'OFFLINE', 'false'
+        }
+        offline {
+            dimension 'mode'
+            applicationIdSuffix '.offline'
+            versionCode offVersionCode
+            versionName offVersionName
+            buildConfigField 'boolean', 'OFFLINE', 'true'
+        }
     }
 
     signingConfigs {

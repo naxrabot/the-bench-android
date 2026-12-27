@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0c0e">
+<title>The Bench</title>
+<meta name="bench-version" content="0.20.0">
+<link rel="preload" href="/fonts/mm.woff2" as="font" type="font/woff2" crossorigin>
+<script>window.BENCH_OFFLINE=true</script>
+<script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
+<link rel="stylesheet" href="/style.css?v=0.20.0">
+<script>
+  (function(){ var sent=0; function send(m,w){ if(window.__benchUp||sent++>3) return; try{ fetch('/api/client-error',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},
+    body:JSON.stringify({msg:String(m).slice(0,300),where:w||'startup',version:(document.querySelector('meta[name=bench-version]')||{}).content||'',device:navigator.userAgent})}); }catch(e){} }
+    addEventListener('error',function(e){ if(e.target&&e.target!==window&&e.target.src) send('Failed to load '+e.target.src,'startup'); else if(e.message) send(e.message,(e.filename||'')+':'+e.lineno); },true);
+  })();
+</script>
+</head>
+<body>
+<!-- tiny edge roughness for spray-cut buttons (used very lightly) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <filter id="rough" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="1.6" xChannelSelector="R" yChannelSelector="G"/></filter>
+</defs></svg>
+
+<!-- ============ TITLE ============ -->
+<div id="title">
+  <div id="logo"><span>THE</span>BENCH</div>
+  <button id="playBtn"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>Play</button>
+  <div id="titleMsg" class="hidden"></div>
+  <div id="titleAnnounce" class="hidden"></div>
+  <div id="titleFoot">v0.20.0 · mbrew</div>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden mode-home">
+  <!-- HOME: the main menu -->
+  <section id="home">
+    <header class="hmTop">
+      <div class="hmBrand">THE BENCH</div>
+      <div class="hmTopR">
+        <div id="hmServer" class="hmServer"><i></i><span>Connecting…</span></div>
+        <button id="hmSet" class="hmIcon" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+        <button id="hmMe" class="hmMe" title="Your stats"></button>
+        <button id="hmMenu" class="hmIcon" title="Menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      </div>
+    </header>
+    <div class="hmBody">
+      <div class="hmFeature" id="hmFeature"></div>
+      <div class="hmSide">
+        <div class="hmGrid" id="hmGrid"></div>
+        <div class="hmFriends hidden" id="hmFriends"></div>
+        <div class="hmLatest" id="hmLatest"></div>
+      </div>
+    </div>
+    <footer class="hmFoot"><span id="hmWotd"></span><span id="hmVer"></span></footer>
+  </section>
+
+  <canvas id="view"></canvas>
+  <div id="cursor"></div>
+
+  <!-- Gallery wall -->
+  <section id="gallery">
+    <div class="galHead">
+      <div><h1>The Wall</h1><div class="lines"><i class="ln-blue"></i><i class="ln-orange"></i><i class="ln-lime"></i><i class="ln-gray"></i><i class="ln-yellow"></i><i class="ln-red"></i><i class="ln-green"></i><i class="ln-purple"></i></div></div>
+      <div class="galMeta"><span class="count"><span id="wallCount">0 / 200</span><span class="meter"><i id="wallMeter"></i></span></span><button class="btn small icon" id="refreshBtn" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button></div>
+    </div>
+    <div id="wotd" class="wotd hidden"><span class="wotdK">Word of the day</span><b id="wotdWord"></b></div>
+    <div id="liveStrip" class="liveStrip hidden"><span class="liveK"><i class="liveDot"></i>Live now</span><div id="liveList"></div></div>
+    <div class="wallTabs" id="wallTabs"><button class="wt on" data-f="all">Everyone</button><button class="wt" data-f="following">Following</button></div>
+    <div id="wallGrid"></div>
+    <p id="wallEmpty" class="note hidden">The wall is clean. Be the first to hit it — open the menu and tap New Piece.</p>
+  </section>
+
+  <div class="topbar">
+    <button id="menuBtn" aria-label="Menu">
+      <svg class="sticks" viewBox="0 0 40 34" aria-hidden="true">
+        <path d="M3.2 6.4C3 4.4 4.9 3.7 7 3.9L33.6 3.2C36.3 3.1 37.8 4.3 37.3 6.2 36.9 8.1 34.5 8.6 31.4 8.4L21.1 8.9 20.7 12.6C20.6 13.8 19.2 13.8 19.1 12.6L18.8 9 7.2 9.4C4.7 9.5 3.4 8.4 3.2 6.4Z"/>
+        <path d="M2.6 17.3C2.5 15.3 4.3 14.6 6.4 14.7L32.1 14.3C34.9 14.2 36.4 15.4 35.9 17.3 35.5 19.1 33.3 19.6 30.6 19.5L29.8 19.5 29.4 24.1C29.3 25.4 27.8 25.4 27.7 24.1L27.4 19.6 6.6 20.2C4.1 20.3 2.7 19.2 2.6 17.3Z"/>
+        <path d="M3.6 28.1C3.5 26.1 5.4 25.5 7.4 25.5L34.4 25.1C37.1 25.1 38.4 26.3 37.9 28.1 37.4 30 35.1 30.4 32.2 30.3L12.6 30.8 12.3 32.6C12.2 33.6 10.9 33.6 10.8 32.6L10.6 30.9 7.5 31C5 31.1 3.7 30 3.6 28.1Z"/>
+      </svg>
+      <span class="mini">The Bench</span>
+    </button>
+    <div id="parentBanner" class="hidden"></div>
+    <div id="announce" class="hidden"></div>
+    <div id="roomBar" class="hidden paintOnly"></div>
+    <div id="watchPill" class="hidden paintOnly"><i class="liveDot"></i><span id="watchN">0</span> watching</div>
+  </div>
+
+  <div id="scrim" class="hidden"></div>
+  <nav id="side">
+    <h2>The Bench</h2>
+    <div id="meTag" class="meTag"></div>
+    <button id="meLevel" class="meLevel hidden" title="Your level — tap for stats"></button>
+    <div id="server"><span class="dot"></span><span id="serverText">Connecting…</span></div>
+    <button class="navItem" data-nav="home"><span><i class="ico ln-shuttle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></i>Home</span></button>
+    <button class="navItem" data-nav="wall"><span><i class="ico ln-blue"><svg viewBox="0 0 24 24"><path d="M3 9h18M3 15h18M9 3v6M15 9v6M9 15v6"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg></i>Gallery Wall</span></button>
+    <button class="navItem" data-nav="new"><span><i class="ico ln-yellow"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i>New Piece</span></button>
+    <button class="navItem" data-nav="blackbook"><span><i class="ico ln-brown"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/><path d="M9 7h7M9 11h5"/></svg></i>My Profile</span></button>
+        <button class="navItem" data-nav="rooms"><span><i class="ico ln-green"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></i>Rooms</span></button>
+        <button class="navItem" data-nav="crew"><span><i class="ico ln-lime"><svg viewBox="0 0 24 24"><path d="M12 2 3 6v6c0 5 4 9 9 10 5-1 9-5 9-10V6z"/></svg></i>Crew</span><small class="navBadge hidden" id="crewBadge"></small></button>
+    <button class="navItem" data-nav="settings"><span><i class="ico ln-gray"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></i>Settings</span></button>
+    <button class="navItem out" data-nav="logout"><span><i class="ico ln-red"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></i>Log out</span></button>
+    <div class="ver">The Bench · v0.20.0</div>
+  </nav>
+
+  <!-- Painting toolbar -->
+  <div class="toolbar paintOnly">
+    <button class="tb" id="capBtn"><canvas class="capIcon" width="48" height="48"></canvas><span id="capName">NY Fat</span></button>
+    <button class="tb" id="swatchBtn"><span class="sw" id="curSw"></span><span id="colName">Colour</span></button>
+    <button class="tb" id="pickBtn" title="Eyedropper — tap the wall to pick a colour"><svg viewBox="0 0 24 24"><path d="m14.5 4.5 5 5"/><path d="M17 2.5a2.1 2.1 0 0 1 3 3L18 7.6 16.4 6z"/><path d="M16.4 6 6 16.4 4.5 21l4.6-1.5L19.5 9.1"/></svg>Pick</button>
+    <span class="tbSep"></span>
+    <button class="tb" id="undoBtn"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
+    <button class="tb dim" id="redoBtn"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>Redo</button>
+    <button class="tb" id="viewBtn"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>View</button>
+    <button class="tb" id="tiltBtn" title="Tilt (Shift+drag on PC, press-and-hold on touch)"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M21 3v6h-6"/><path d="m9 12 3-3 3 3"/></svg>Tilt</button>
+    <span class="tbSep"></span>
+    <button class="tb" id="saveBtn"><svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>Save</button>
+    <button class="tb" id="exportBtn"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></svg>Export</button>
+    <button class="tb" id="buffBtn"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Buff</button>
+    <span class="tbSep"></span>
+    <button class="tb post" id="postBtn"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Post</button>
+  </div>
+
+  <div class="sheet hidden" id="capSheet"><h3>Caps</h3><div class="caps" id="caps"></div>
+    <p class="note">Hold the can still for a dot. Slow = heavy (and drips), fast flick = thin, light tail. Pencil: light = thinner (switch to real can pressure in Settings). Tilt can be turned on in Settings.</p>
+    <div class="row" style="margin-top:10px"><button class="btn small" id="openLabBtn2">Open Cap Lab (tune caps)</button></div></div>
+  <div class="sheet hidden" id="colSheet"><h3>Can rack</h3><div class="tabs" id="racks"></div><div class="swatches" id="swatches"></div><p class="note">Brand racks (Montana GOLD, Montana BLACK, LOOP, MTN 94) get matched to the official charts in a later build. Not affiliated with any paint brand.</p></div>
+  <div class="sheet hidden" id="exportSheet"><h3>Export</h3>
+    <div class="row"><button class="btn primary" id="jpgBtn">Save as JPG</button><button class="btn" id="pngBtn">Save as PNG</button></div>
+    <p class="note">JPG = the whole view, wall and paint. PNG = just the graffiti on a transparent background.</p></div>
+  <div class="sheet hidden" id="savesSheet"><h3>Saved work <span class="lc">(kept on this device)</span></h3>
+    <div class="row" style="margin-bottom:12px"><button class="btn primary" id="saveNowBtn">Save current piece</button><button class="btn" id="bbNowBtn">Upload to Blackbook</button></div>
+    <p class="note" style="margin:-4px 0 12px">Your Blackbook is on your profile — anyone can view and share it, nobody can paint over it.</p>
+    <div class="saves" id="savesList"></div></div>
+  <div class="sheet hidden" id="setSheet"><h3>Settings</h3>
+    <div class="setGroup"><h4>Spray</h4>
+      <label class="toggle"><span>Drips<small>Paint runs when you hold still or go slow.</small></span><input type="checkbox" id="optDrips" checked></label>
+      <label class="toggle slider"><span>Smoothing<small>Steadies shaky lines. Higher = smoother curves, but the line trails the pen a little.</small></span><span class="smoothCtl"><input type="range" id="optSmooth" min="0" max="100" step="1" value="25"><b id="optSmoothVal">25%</b></span></label>
+      <label class="toggle"><span>Pressure sensitivity<small>On: with a stylus, press hard for thin, dense lines and go light for wide, soft ones — like moving the can in and out. Off (or no pen / PC): a Size slider appears next to Pressure.</small></span><input type="checkbox" id="optPressure" checked></label>
+      <label class="toggle"><span>Pencil tilt angles the spray<small>Tilting the Pencil turns the spray into an oval.</small></span><input type="checkbox" id="optTilt"></label>
+    </div>
+    <div class="setGroup"><h4>Controls</h4>
+      <label class="toggle"><span>Pen only<small>Fingers pan and zoom, never paint.</small></span><input type="checkbox" id="optPenOnly"></label>
+      <p class="note">One finger / pen / mouse: spray · Two fingers: pan &amp; pinch zoom · PC: Space or right-drag to pan, scroll to zoom, WASD/arrows to move, Ctrl+Z undo · Tilt: the Tilt button, Shift+drag (PC) or press-and-hold then drag (touch); View straightens it.</p>
+    </div>
+    <div class="setGroup"><h4>Quality</h4>
+      <label class="toggle"><span>Graphics quality<small id="optQualityNow">Lower it if painting stutters or the app reloads.</small></span>
+        <select id="optQuality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+    </div>
+    <div class="setGroup"><h4>Sound</h4>
+      <label class="toggle"><span>Can sounds<small>Spray hiss, can rattle and cap clicks.</small></span><input type="checkbox" id="optSound" checked></label>
+      <label class="toggle slider"><span>Volume</span><span class="smoothCtl"><input type="range" id="optVol" min="0" max="100" step="1" value="70"><b id="optVolVal">70%</b></span></label>
+    </div>
+    <div class="setGroup"><h4>Live</h4>
+      <label class="toggle"><span>Let others watch me paint<small>Writers can spectate you live. You see how many are watching.</small></span><input type="checkbox" id="optLive" checked></label>
+    </div>
+    <div class="setGroup hidden" id="adminGroup"><h4>Admin</h4>
+      <div class="toggle"><span>Word of the day<small>Post your own word for today. Tomorrow goes back to a random word.</small></span></div>
+      <form class="row" id="wotdForm" style="gap:8px"><input id="wotdInput" maxlength="24" placeholder="Today's word" style="flex:1;min-width:0"><button class="btn small primary">Post word</button></form>
+    </div>
+    <div class="setGroup hidden" id="appGroup"><h4>Android app</h4>
+      <div class="toggle"><span>App<small id="appVer"></small></span><button class="btn small" id="appCheck">Check for update</button><a class="btn small" id="appGet" href="https://github.com/naxrabot/the-bench-android/releases/latest/download/the-bench.apk">Get the app</a></div>
+    </div>
+    <div class="setGroup"><h4>Tools</h4>
+      <div class="toggle"><span>Cap Lab<small>Tune how each cap sprays.</small></span><button class="btn small" id="openLabBtn">Open</button></div>
+    </div></div>
+
+  <!-- Nozzle pressure slider -->
+  <div id="nozzle" class="paintOnly">
+    <button id="nzHide" aria-label="Hide sliders" title="Hide sliders"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button id="nzMini" aria-label="Show sliders" title="Show sliders"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg><span class="nzMv nzMs"><i>S</i><b id="nzMs"></b></span><span class="nzMv"><i>D</i><b id="nzMd"></b></span><span class="nzMv"><i>P</i><b id="nzMp"></b></span></button>
+    <div class="nzCol nzSize"><span class="nzLabel">SIZE</span><div class="nzTrack"><input type="range" id="sizeRange" min="60" max="150" step="5" value="100" aria-label="Cap size"></div><span id="sizeVal">100%</span></div>
+    <div class="nzCol nzDist"><span class="nzLabel">DISTANCE</span><div class="nzTrack"><input type="range" id="distRange" min="0" max="100" step="1" value="35" aria-label="Distance from the wall"></div><span id="distVal">35</span></div>
+    <div class="nzCol"><span class="nzLabel">PRESSURE</span><div class="nzTrack"><input type="range" id="nozzleRange" min="1" max="100" step="1" value="50" aria-label="Nozzle pressure"></div><span id="nozzleVal">50</span></div>
+  </div>
+
+  <!-- Cap Lab -->
+  <aside id="lab" class="hidden">
+    <div class="labHead"><b id="labTitle">Cap Lab</b><button id="labClose" aria-label="Close">✕</button></div>
+    <p class="note" style="margin:0 0 8px">Spray on the wall while you drag the sliders. Pick another cap from the toolbar to tune it. Changes stay on this device until they're built into the game.</p>
+    <div id="labBody"></div>
+    <div class="row" style="margin-top:10px"><button class="btn small" id="labReset">Reset this cap</button><button class="btn small primary" id="labCopy">Copy settings</button></div>
+  </aside>
+
+  <!-- Chat -->
+  <div id="chat">
+    <div class="chatHead"><span><i class="live"></i><b>Chat</b><em>Global</em></span><button id="chatMin" aria-label="Minimise">–</button></div>
+    <div id="chatLog"></div>
+    <form id="chatForm" autocomplete="off"><input id="chatInput" maxlength="200" placeholder="Say something…"><button class="btn small">Send</button></form>
+  </div>
+  <button id="chatOpen" class="hidden">Chat <span id="chatUnread" class="hidden">0</span></button>
+
+  <div id="toast"></div>
+</div>
+
+<!-- update available -->
+<div id="updateBar" class="hidden" role="status">
+  <span class="updDot"></span>
+  <div class="updText"><b>Update available</b><small id="updVer"></small></div>
+  <button class="btn small" id="updLater">Later</button>
+  <button class="btn small primary" id="updNow">Update</button>
+</div>
+
+<script type="module" src="/app.js?v=0.20.0"></script>
+</body>
+</html>

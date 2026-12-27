@@ -46,6 +46,14 @@ jobs:
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
+          # the offline edition: its own version file and its own releases (offline-v1.2.3)
+          OV="$(tr -d ' \r\n' < offline-version.txt)"
+          echo "off=$OV" >> "$GITHUB_OUTPUT"
+          if gh release view "offline-v$OV" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "offpublish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "offpublish=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Unpack signing key
         env:
@@ -61,18 +69,20 @@ jobs:
       - name: Build
         env:
           BENCH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: gradle --no-daemon assembleRelease -PappVersionName=${{ steps.ver.outputs.name }}
+        run: gradle --no-daemon assembleRelease -PappVersionName=${{ steps.ver.outputs.name }} -PofflineVersionName=${{ steps.ver.outputs.off }}
 
       - name: Collect APK
         run: |
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          echo "Built: $APK"
-          cp "$APK" the-bench.apk
+          find app/build/outputs/apk -name '*.apk'
+          cp "$(ls app/build/outputs/apk/online/release/*.apk | head -1)" the-bench.apk
+          cp "$(ls app/build/outputs/apk/offline/release/*.apk | head -1)" the-bench-offline.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: the-bench-apk
-          path: the-bench.apk
+          path: |
+            the-bench.apk
+            the-bench-offline.apk
 
       - name: Publish release
         if: steps.ver.outputs.publish == 'true' && env.BENCH_KEYSTORE_FILE != ''
@@ -83,3 +93,16 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: the-bench.apk
           generate_release_notes: true
+
+      # The offline edition is published as a pre-release, so "latest release" (which the online app
+      # reads for its own updates) always stays the online app.
+      - name: Publish offline release
+        if: steps.ver.outputs.offpublish == 'true' && env.BENCH_KEYSTORE_FILE != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: offline-v${{ steps.ver.outputs.off }}
+          name: The Bench Offline ${{ steps.ver.outputs.off }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: the-bench-offline.apk
+          body: The Bench Offline - the game is inside the app, so it runs with no connection. Painting, saving and exporting only.

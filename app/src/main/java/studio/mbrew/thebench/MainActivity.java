@@ -28,6 +28,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -47,13 +48,17 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * The Bench Android app.
@@ -66,6 +71,12 @@ import java.net.URL;
  *  - self-updating the app itself from GitHub Releases, with a pop-up
  */
 public class MainActivity extends Activity {
+
+    // Offline edition: the whole game ships inside the app (assets/game) and is served to the page from this
+    // made-up address, so it behaves like a normal website without ever touching the network.
+    private static final String OFF_HOST = "appassets.androidplatform.net";
+    private static final String OFF_TAG = "offline-v";
+    private static String startUrl() { return BuildConfig.OFFLINE ? "https://" + OFF_HOST + "/index.html" : BuildConfig.GAME_URL; }
 
     private static final int REQ_FILE = 41;
     private static final int REQ_STORAGE = 42;
@@ -119,7 +130,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
 
-        String start = BuildConfig.GAME_URL;
+        String start = startUrl();
         Uri link = getIntent() != null ? getIntent().getData() : null;
         if (isOurs(link)) start = link.toString();
 
@@ -204,7 +215,7 @@ public class MainActivity extends Activity {
 
     private boolean isOurs(Uri u) {
         if (u == null || u.getHost() == null) return false;
-        String gameHost = Uri.parse(BuildConfig.GAME_URL).getHost();
+        String gameHost = Uri.parse(startUrl()).getHost();
         return u.getHost().equalsIgnoreCase(gameHost);
     }
 
@@ -228,6 +239,27 @@ public class MainActivity extends Activity {
                 toast("No app can open that link");
             }
             return true;
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            if (!BuildConfig.OFFLINE) return null;
+            Uri u = req.getUrl();
+            if (u.getHost() == null || !OFF_HOST.equalsIgnoreCase(u.getHost())) return null;
+            String path = u.getPath();
+            if (path == null || path.isEmpty() || path.equals("/")) path = "/index.html";
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cache-Control", "no-cache");
+            headers.put("Access-Control-Allow-Origin", "*");
+            try {
+                String mime = mimeOf(path);
+                boolean text = mime.startsWith("text/") || mime.equals("application/json") || mime.equals("image/svg+xml");
+                WebResourceResponse r = new WebResourceResponse(mime, text ? "utf-8" : null, getAssets().open("game" + path));
+                r.setResponseHeaders(headers);
+                return r;
+            } catch (IOException e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, new ByteArrayInputStream(new byte[0]));
+            }
         }
 
         @Override
@@ -301,7 +333,7 @@ public class MainActivity extends Activity {
 
         /** Reload the game (used by the offline screen). */
         @JavascriptInterface
-        public void retry() { ui.post(() -> { if (web != null) web.loadUrl(BuildConfig.GAME_URL); }); }
+        public void retry() { ui.post(() -> { if (web != null) web.loadUrl(startUrl()); }); }
 
         /** Save a picture (data URL or plain base64) to the phone's gallery, in Pictures/The Bench. */
         @JavascriptInterface
@@ -375,6 +407,22 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static String mimeOf(String path) {
+        String p = path.toLowerCase();
+        if (p.endsWith(".html")) return "text/html";
+        if (p.endsWith(".js") || p.endsWith(".mjs")) return "text/javascript";
+        if (p.endsWith(".css")) return "text/css";
+        if (p.endsWith(".json")) return "application/json";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".webp")) return "image/webp";
+        if (p.endsWith(".woff2")) return "font/woff2";
+        if (p.endsWith(".woff")) return "font/woff";
+        if (p.endsWith(".glb")) return "model/gltf-binary";
+        return "application/octet-stream";
+    }
+
     private static byte[] decode(String data) {
         int comma = data.indexOf(',');
         if (data.startsWith("data:") && comma > 0) data = data.substring(comma + 1);
@@ -409,15 +457,27 @@ public class MainActivity extends Activity {
         return n[0] * 10000 + n[1] * 100 + n[2];
     }
 
+    /** The newest release for this edition. The offline edition has its own releases, tagged offline-v1.2.3. */
+    private static JSONObject latestRelease() throws Exception {
+        String base = "https://api.github.com/repos/" + BuildConfig.UPDATE_REPO + "/releases";
+        if (!BuildConfig.OFFLINE) return new JSONObject(httpGet(base + "/latest"));
+        JSONArray all = new JSONArray(httpGet(base + "?per_page=30"));
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject r = all.getJSONObject(i);
+            if (r.optString("tag_name", "").startsWith(OFF_TAG) && !r.optBoolean("draft", false)) return r;
+        }
+        throw new Exception("no offline release yet");
+    }
+
     private void checkForUpdate(boolean manual) {
         if (updateDialogOpen || downloading) return;
         lastCheck = System.currentTimeMillis();
         if (manual) toast("Checking for updates…");
         new Thread(() -> {
             try {
-                String json = httpGet("https://api.github.com/repos/" + BuildConfig.UPDATE_REPO + "/releases/latest");
-                JSONObject rel = new JSONObject(json);
-                String tag = rel.optString("tag_name", "");
+                JSONObject rel = latestRelease();
+                String rawTag = rel.optString("tag_name", "");
+                final String tag = rawTag.startsWith(OFF_TAG) ? "v" + rawTag.substring(OFF_TAG.length()) : rawTag;
                 String notes = rel.optString("body", "").trim();
                 String apkUrl = null;
                 long size = 0;
