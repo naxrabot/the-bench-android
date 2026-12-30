@@ -1,8 +1,8 @@
 // The Bench — client v0.2
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PaintGPU, CAP_PHYS } from './paint.js?v=0.20.0';
-import { SceneFX, makeNoise, weather, rbox, sweepX, rock } from './scenefx.js?v=0.20.0';
+import { PaintGPU, CAP_PHYS } from './paint.js?v=0.21.0';
+import { SceneFX, makeNoise, weather, rbox, sweepX, rock } from './scenefx.js?v=0.21.0';
 
 /* =====================================================================
    DATA
@@ -170,6 +170,24 @@ function woodTexture(){
 // The second argument is a hint for the baker: {rough, metal, depth (relief in metres), cell, noise, …}
 let fx=null, sunLight=null, hemiLight=null;
 function M(p,hint={}){ const m=new THREE.MeshStandardMaterial({roughness:hint.rough??.85,metalness:hint.metal??0,...p}); m.userData.pbr=hint; return m; }
+/* Real scanned materials (Poly Haven, CC0 — see /tex/CREDITS.txt): colour, normal and AO/roughness/metal pictures.
+   m = how many metres one copy of the picture covers. Each spot loads only the sets it uses; if a set can't be
+   loaded the spot falls back to its drawn material. */
+const PH={brick:{m:2.5},mud:{m:3.5},conc:{m:3},conc2:{m:2.4},planks:{m:1.8}}, PHI={};
+const SPOT_TEX={'lot-1':['brick','mud','conc2'],'subway-1':['conc','planks'],'train-1':['conc']};
+const loadImg=src=>new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; });
+async function loadPH(names){ await Promise.all(names.map(async n=>{ if(PHI[n]) return;
+  try{ const [d,nn,a]=await Promise.all(['d','n','a'].map(k=>loadImg(`/tex/${n}_${k}.jpg`)));
+    const mk=(img,srgb)=>{ const t=new THREE.Texture(img); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace; t.anisotropy=4; t.needsUpdate=true; return t; };
+    // the AO channel on its own (lifted a little), for shading joints through painted-over patches
+    const ao=document.createElement('canvas'); ao.width=a.width; ao.height=a.height; const ag=ao.getContext('2d'); ag.drawImage(a,0,0);
+    const id=ag.getImageData(0,0,ao.width,ao.height), px=id.data; for(let i=0;i<px.length;i+=4){ const v=95+px[i]*.63; px[i]=px[i+1]=px[i+2]=v; } ag.putImageData(id,0,0);
+    PHI[n]={img:d,ao,d:mk(d,true),n:mk(nn,false),a:mk(a,false),m:PH[n].m}; }catch{} })); }
+const phTex=(t,rx,ry)=>{ const x=t.clone(); x.repeat.set(rx,ry); x.needsUpdate=true; return x; };
+// a material made straight from a scanned set, repeated rx × ry times across the mesh
+function phMat(name,rx,ry,fallback,extra={}){ const P=PHI[name]; if(!P) return fallback();
+  const orm=phTex(P.a,rx,ry), m=new THREE.MeshStandardMaterial({map:phTex(P.d,rx,ry),normalMap:phTex(P.n,rx,ry),aoMap:orm,roughnessMap:orm,metalnessMap:orm,roughness:1,metalness:1,...extra});
+  m.userData.pbr={}; return m; }
 function addSurface(key,wM,hM,mesh,wallTex,{dry=10,drip=1,gloss=0,pbr={}}={}){
   const S={key,wM,hM,mesh,dryTime:dry,dripMul:drip};
   // one set of baked maps drives both the wall and the paint on it, so paint sits in the joints and cracks
@@ -217,7 +235,8 @@ async function setDiorama(id,force){
   if(dioLoading) await dioLoading;
   if(curDio===id&&!force) return;
   dioLoading=(async()=>{
-    if(dio){ scene.remove(dio); dio.traverse(o=>{ if(o.geometry) o.geometry.dispose(); const ms=o.material?[].concat(o.material):[]; ms.forEach(m=>{ m.map&&m.map.dispose(); m.dispose(); }); }); }
+    if(dio){ scene.remove(dio); dio.traverse(o=>{ if(o.geometry) o.geometry.dispose(); const ms=o.material?[].concat(o.material):[]; ms.forEach(m=>{ m.map&&m.map.dispose(); m.normalMap&&m.normalMap.dispose(); m.roughnessMap&&m.roughnessMap.dispose(); m.dispose(); }); }); }
+    await loadPH(SPOT_TEX[dioBase(id).base]||[]);
     fx.disposeMaps(); fx.maxSize=Q.maps;
     for(const S of surfaces) paint.detach(S); for(const u of undoStack) paint.giveTiles(u);
     needRender=true; surfaces.length=0; solids.length=0; bases.length=0; undoStack.length=0; fitBox=null; dioPivot=null; tilt.x=tilt.y=0;
@@ -250,7 +269,7 @@ function buildSubway(){
   const backTex=tileTexture(8,4,{sign:true}); const back=add(new THREE.PlaneGeometry(8,4),M({map:backTex})); back.position.set(0,2,0); addSurface('back',8,4,back,backTex,wallOpt);
   const rTex=tileTexture(3,4); const right=add(new THREE.PlaneGeometry(3,4),M({map:rTex})); right.rotation.y=-35*Math.PI/180; right.position.set(4+1.5*cos,2,1.5*sin); addSurface('right',3,4,right,rTex,wallOpt);
   const lTex=tileTexture(3,4); const left=add(new THREE.PlaneGeometry(3,4),M({map:lTex})); left.rotation.y=35*Math.PI/180; left.position.set(-4-1.5*cos,2,1.5*sin); addSurface('left',3,4,left,lTex,wallOpt);
-  const floor=add(new THREE.PlaneGeometry(16,6),M({map:noiseTexture(256,256,'#2c2a27',255,4)},{rough:.82,roughVar:.35,depth:.004,cell:.3,noise:.5,fine:.3})); floor.rotation.x=-Math.PI/2; floor.position.set(0,0,3);
+  const floor=add(new THREE.PlaneGeometry(16,6),phMat('conc',16/3,6/3,()=>M({map:noiseTexture(256,256,'#2c2a27',255,4)},{rough:.82,roughVar:.35,depth:.004,cell:.3,noise:.5,fine:.3}),{color:'#9a9894'})); floor.rotation.x=-Math.PI/2; floor.position.set(0,0,3);
   const ceil=add(new THREE.PlaneGeometry(16,6),M({map:noiseTexture(128,128,'#3a3834',200,3)},{rough:.95,depth:.004,cell:.4,noise:.6,fine:.3})); ceil.rotation.x=Math.PI/2; ceil.position.set(0,4,3); ceil.userData.noShadow=true;
   // light fittings: a pressed-steel tray with two tubes
   const tray=M({color:'#8d8f8c'},{metal:.6,rough:.45}), glow=new THREE.MeshBasicMaterial({color:'#f4f0e2'});
@@ -262,11 +281,11 @@ function buildSubway(){
   for(let x=-7.2;x<=7.2;x+=1.8){ const c=add(new THREE.TorusGeometry(.068,.012,10,28),iron,false); c.rotation.y=Math.PI/2; c.position.set(x,3.85,.12);
     const st=add(rbox(.03,.16,.03,.006),iron,false); st.position.set(x,3.93,.12); }
   // the bench: slatted oak seat on three cast-iron frames, tube armrests
-  const wood=M({map:woodTexture()},{rough:.62,roughVar:.25,depth:.0025,cell:.2,noise:.2,fine:.15}), cast=M({color:'#2a211a'},{metal:.5,rough:.6,depth:.002});
+  const RW=PHI.planks, wood=phMat('planks',1/1.8,1/1.8,()=>M({map:woodTexture()},{rough:.62,roughVar:.25,depth:.0025,cell:.2,noise:.2,fine:.15})), cast=M({color:'#2a211a'},{metal:.5,rough:.6,depth:.002});
   for(let i=0;i<5;i++){ const sl=add(rbox(3.25,.04,.086,.01,Math.round(2+2*g)),wood); sl.position.set(0,.48,.3+.05+i*.1); }
   const backBox=add(rbox(3.25,.5,.05,.008,Math.round(2+2*g)),wood); backBox.position.set(0,.82,.27);
-  const wTex=woodTexture(); const benchFace=add(new THREE.PlaneGeometry(3.25,.5),M({map:wTex})); benchFace.position.set(0,.82,.296);
-  addSurface('bench',3.25,.5,benchFace,wTex,{dry:7,drip:.8,pbr:{rough:.6,depth:.002,cell:.2,noise:.2,fine:.15}});
+  const wTex=RW?null:woodTexture(); const benchFace=add(new THREE.PlaneGeometry(3.25,.5),M({map:RW?phTex(RW.d,3.25/1.8,.5/1.8):wTex})); benchFace.position.set(0,.82,.296);
+  addSurface('bench',3.25,.5,benchFace,wTex,{dry:7,drip:.8,pbr:RW?{key:'bench-planks',res:[1560,240],rough:.6,depth:.001,noise:.02,fine:.03,base:{n:RW.n,a:RW.a,tile:1.8}}:{rough:.6,depth:.002,cell:.2,noise:.2,fine:.15}});
   for(const x of[-1.25,0,1.25]){ const l=add(rbox(.06,.44,.44,.014,3),cast); l.position.set(x,.22,.5);
     const foot=add(rbox(.12,.03,.5,.012,2),cast,false); foot.position.set(x,.015,.5);
     const up=add(rbox(.05,.56,.05,.012,2),cast,false); up.position.set(x,.76,.235); }
@@ -1623,7 +1642,7 @@ function buildTrain(){
   for(const e of [-1,1]) for(let k=0;k<9;k++){ const big=k%2, dia=add(rbox(.11,2.02+big*.12,2.1+big*.12,.035,3),rubber,false); dia.position.set(e*(T.L/2+.05+k*.1),1.1,-T.W/2); }
   // platform: concrete, yellow tactile edge, the drop to the track bed
   const conc=noiseTexture(256,256,'#4a4844',255,5); conc.wrapS=conc.wrapT=THREE.RepeatWrapping; conc.repeat.set(16,8);
-  const floor=add(new THREE.PlaneGeometry(90,40),M({map:conc},{rough:.8,roughVar:.4,depth:.005,cell:.5,noise:.6,fine:.3})); floor.rotation.x=-Math.PI/2; floor.position.set(0,0,20.75);
+  const floor=add(new THREE.PlaneGeometry(90,40),phMat('conc',90/3,40/3,()=>M({map:conc},{rough:.8,roughVar:.4,depth:.005,cell:.5,noise:.6,fine:.3}))); floor.rotation.x=-Math.PI/2; floor.position.set(0,0,20.75);
   const domes=g>=.5, tt=tactileTex(!domes); tt.repeat.set(90/.4,1.5);
   const strip=add(new THREE.PlaneGeometry(90,.61),M({map:tt},{rough:.6,depth:.002,sizeM:[.4,.4]})); strip.rotation.x=-Math.PI/2; strip.position.set(0,.002,.48);
   if(domes){   // the warning strip's raised domes, modelled for real
@@ -1689,17 +1708,21 @@ function lotWallCanvas(x0,y0,x1,y1,ppm,bump){
   // every brick in view, by its row/column number, so all pieces of the wall line up
   const bricks=fn=>{ for(let row=Math.floor(y0/BH)-1;row<=y1/BH;row++){ const off=row%2?BW/2:0, hdr=row%6===5;     // every 6th course is headers, like old NYC walls
       const w=hdr?BW/2:BW; for(let ix=Math.floor((x0-off)/w)-1;ix<=(x1-off)/w;ix++) fn(ix,row,off+ix*w,row*BH,w); } };
+  const P=PHI.brick;
+  const tiled=src=>{ const k=ppm*P.m/src.width; g.save(); g.translate(X(0),Y(LOT.H)); g.scale(k,k); g.fillStyle=g.createPattern(src,'repeat'); g.fillRect(-1e5,-1e5,2e5,2e5); g.restore(); };
   if(bump){
-    g.fillStyle='#4e4e4e'; g.fillRect(0,0,c.width,c.height);             // joints sit back
-    bricks((ix,row,x,y,w)=>{ const v=120+hh(ix,row)*26|0; g.fillStyle=`rgb(${v},${v},${v})`; g.fillRect(X(x)+J/2,Y(y+BH)+J/2,w*ppm-J,BH*ppm-J); });
+    if(P){ g.fillStyle='#808080'; g.fillRect(0,0,c.width,c.height); }     // the scanned brick supplies the relief; this adds cracks + footing
+    else { g.fillStyle='#4e4e4e'; g.fillRect(0,0,c.width,c.height);             // joints sit back
+    bricks((ix,row,x,y,w)=>{ const v=120+hh(ix,row)*26|0; g.fillStyle=`rgb(${v},${v},${v})`; g.fillRect(X(x)+J/2,Y(y+BH)+J/2,w*ppm-J,BH*ppm-J); }); }
     for(let i=0;i<c.width*c.height/16;i++){ const k=Math.random()<.5?0:255; g.fillStyle=`rgba(${k},${k},${k},.06)`; g.fillRect(Math.random()*c.width,Math.random()*c.height,2,2); }
     for(const k of f.crack){ g.strokeStyle='#2e2e2e'; g.lineWidth=Math.max(1.2,.008*ppm*k.w); g.beginPath(); k.pts.forEach(([x,y],i)=>i?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y))); g.stroke(); }
-    g.fillStyle='#727272'; g.fillRect(0,Y(FOOT),c.width,c.height-Y(FOOT));
+    g.fillStyle=P?'rgb(86,106,160)':'#727272'; g.fillRect(0,Y(FOOT),c.width,c.height-Y(FOOT));   // bluish = "not brick" for the baker
     return new THREE.CanvasTexture(c);
   }
   // mortar, then the bricks: mostly red, with burnt dark ones, pale ones and orange ones mixed in
   g.fillStyle='#8f887c'; g.fillRect(0,0,c.width,c.height);
-  bricks((ix,row,x,y,w)=>{
+  if(P) tiled(P.img);
+  else bricks((ix,row,x,y,w)=>{
     const t=hh(ix,row), u=hh(ix+31,row+17), big=hh(Math.floor(ix/9),Math.floor(row/7));
     let r=148+u*34+big*14, gg=66+u*22+big*8, bb=50+u*16+big*6;
     if(t<.09){ r=92+u*22; gg=48+u*12; bb=42+u*10; } else if(t<.15){ r=184+u*18; gg=104+u*18; bb=76+u*14; } else if(t<.2){ r=128+u*14; gg=62+u*8; bb=62+u*10; }
@@ -1731,9 +1754,10 @@ function lotWallCanvas(x0,y0,x1,y1,ppm,bump){
       o+=wd*(.6+hh2(k+700)*.5); }
     g.restore(); g.globalAlpha=1; }
   // shadow in every joint, over paint and brick alike, so the wall keeps its relief
-  g.fillStyle='rgba(28,20,16,.3)';
+  if(P){ g.globalCompositeOperation='multiply'; tiled(P.ao); g.globalCompositeOperation='source-over'; }
+  else { g.fillStyle='rgba(28,20,16,.3)';
   bricks((ix,row,x,y,w)=>{ g.fillRect(X(x)-J/2,Y(y+BH)-J/2,w*ppm,J*.75); g.fillRect(X(x)-J/2,Y(y+BH),J*.75,BH*ppm); });
-  g.fillStyle='rgba(255,235,215,.07)'; bricks((ix,row,x,y,w)=>g.fillRect(X(x)+J/2,Y(y+BH)+J/2,w*ppm-J,Math.max(1,J*.5)));
+  g.fillStyle='rgba(255,235,215,.07)'; bricks((ix,row,x,y,w)=>g.fillRect(X(x)+J/2,Y(y+BH)+J/2,w*ppm-J,Math.max(1,J*.5))); }
   // soot and rain streaks down from the roof line
   for(const st of f.streak){ gr=g.createLinearGradient(0,Y(st.y),0,Y(st.y-st.len)); gr.addColorStop(0,`rgba(22,16,14,${st.a*1.6})`); gr.addColorStop(1,'rgba(22,16,14,0)'); g.fillStyle=gr; g.fillRect(X(st.x),Y(st.y),st.w*ppm*1.6,st.len*ppm); }
   gr=g.createLinearGradient(0,Y(LOT.H),0,Y(LOT.H-1.2)); gr.addColorStop(0,'rgba(20,14,12,.5)'); gr.addColorStop(1,'rgba(20,14,12,0)'); g.fillStyle=gr; g.fillRect(0,Y(LOT.H),c.width,1.2*ppm);
@@ -1786,17 +1810,18 @@ function buildLot(){
   scene.background=new THREE.Color('#9fb3c6');
   const add=(geo,mat,solid=true)=>{ const m=new THREE.Mesh(geo,mat); dio.add(m); if(solid){ solids.push(m); bases.push(m); } return m; };
   const brick={depth:.007,rough:.9,roughVar:.18,roughH:.1,noise:.05,fine:.1,cell:.12,ao:1.4}, g=Q.geo, N=makeNoise(77);
+  const RB=PHI.brick, brickAt=(x0,y0)=>RB?{...brick,depth:.003,noise:.02,fine:.03,base:{n:RB.n,a:RB.a,tile:RB.m,origin:[x0+L.W/2,y0]}}:brick;
   const wallAt=(x0,y0,x1,y1,res,own=true)=>{ const m=add(new THREE.PlaneGeometry(x1-x0,y1-y0),M({map:lotWallCanvas(x0+L.W/2,y0,x1+L.W/2,y1,res,false)})); m.position.set((x0+x1)/2,(y0+y1)/2,0);
-    if(own){ const h=lotWallCanvas(x0+L.W/2,y0,x1+L.W/2,y1,Math.min(res,110),true); fx.apply(m.material,fx.derive(h,{...brick,sizeM:[x1-x0,y1-y0]})); h.dispose(); }
+    if(own){ const h=lotWallCanvas(x0+L.W/2,y0,x1+L.W/2,y1,Math.min(res,110),true); fx.apply(m.material,fx.derive(h,{...brickAt(x0,y0),sizeM:[x1-x0,y1-y0]})); h.dispose(); }
     return m; };
   // the paint area: two sections side by side
   for(const [i,x0] of [[0,-half],[1,0]]){
     const m=wallAt(x0,0,x0+half,L.paintH,ppm,false);
-    addSurface('lot_'+'ab'[i],half,L.paintH,m,lotWallCanvas(x0+L.W/2,0,x0+half+L.W/2,L.paintH,Math.min(ppm,170),true),{dry:9,drip:1,pbr:brick});
+    addSurface('lot_'+'ab'[i],half,L.paintH,m,lotWallCanvas(x0+L.W/2,0,x0+half+L.W/2,L.paintH,Math.min(ppm,RB?260:170),true),{dry:9,drip:1,pbr:brickAt(x0,0)});
   }
   // the rest of the wall, same marks at lower detail
   wallAt(-L.W/2,0,-half,L.paintH,90); wallAt(half,0,L.W/2,L.paintH,90); wallAt(-L.W/2,L.paintH,L.W/2,L.H,80);
-  const stone=M({color:'#3a3836'},{rough:.85,depth:.004,noise:.7});
+  const stone=phMat('conc2',1/2.4,1/2.4,()=>M({color:'#3a3836'},{rough:.85,depth:.004,noise:.7}),{color:'#6b6964'});
   const coping=add(rbox(L.W+.3,.3,.5,.04,3),stone,false); coping.position.set(0,L.H+.15,-.1);
   const sideM=M({color:'#7a3b2e'},{rough:.9,depth:.004,noise:.7,cell:.2});
   for(const e of [-1,1]){ const side=add(new THREE.BoxGeometry(.4,L.H,8),sideM,false); side.position.set(e*(L.W/2+.2),L.H/2,-4); }
@@ -1813,7 +1838,7 @@ function buildLot(){
   const gw=Math.round(60+200*g), gd=Math.round(50+150*g), gg=new THREE.PlaneGeometry(56,40,gw,gd), gp=gg.attributes.position;
   for(let i=0;i<gp.count;i++) gp.setZ(i,gh(gp.getX(i),20-gp.getY(i)));
   gg.computeVertexNormals();
-  const ground=add(gg,M({map:gt},{rough:.95,roughVar:.1,depth:.03,cell:.25,noise:.5,fine:.4,ao:1.2}),false); ground.rotation.x=-Math.PI/2; ground.position.set(0,0,20);
+  const ground=add(gg,phMat('mud',56/3.5,40/3.5,()=>M({map:gt},{rough:.95,roughVar:.1,depth:.03,cell:.25,noise:.5,fine:.4,ao:1.2})),false); ground.rotation.x=-Math.PI/2; ground.position.set(0,0,20);
   // grass and weeds: thousands of real blades, in clumps, thickest along the wall and the fences
   const blade=new THREE.PlaneGeometry(.016,1,1,5); blade.translate(0,.5,0);
   { const bp=blade.attributes.position; for(let i=0;i<bp.count;i++){ const y=bp.getY(i); bp.setX(i,bp.getX(i)*(1-y*.9)); bp.setZ(i,y*y*.32); } blade.computeVertexNormals(); }
@@ -1833,7 +1858,7 @@ function buildLot(){
   const cb=new THREE.Shape(); cb.moveTo(-.2,-.1); cb.lineTo(.2,-.1); cb.lineTo(.2,.1); cb.lineTo(-.2,.1); cb.closePath();
   for(const hx of [-.095,.095]){ const hp=new THREE.Path(); hp.moveTo(hx-.065,-.065); hp.lineTo(hx-.065,.065); hp.lineTo(hx+.065,.065); hp.lineTo(hx+.065,-.065); hp.closePath(); cb.holes.push(hp); }
   const cbG=new THREE.ExtrudeGeometry(cb,{depth:.19,bevelEnabled:true,bevelThickness:.006,bevelSize:.006,bevelSegments:2}); cbG.rotateX(-Math.PI/2);
-  const block=M({color:'#8d8a83'},{rough:.95,depth:.004,noise:.8,fine:.5,cell:.05,tile:.4});
+  const block=phMat('conc2',1/1.2,1/1.2,()=>M({color:'#8d8a83'},{rough:.95,depth:.004,noise:.8,fine:.5,cell:.05,tile:.4}),{color:'#c9c6bf'});
   for(const [x,z,ry,tip] of [[-3.9,1.4,.3,0],[-3.45,1.55,-.1,0],[-3.7,1.45,.9,1],[4.8,2.6,.9,0]]){ const bk=add(cbG,block,false); bk.position.set(x,gh(x,z)+(tip?.2:0),z); bk.rotation.y=ry; if(tip) bk.rotation.z=.12; }
   const tg=new THREE.TorusGeometry(.3,.115,Math.round(10+14*g),Math.round(36+60*g)), tp=tg.attributes.position, tv=new THREE.Vector3();
   for(let i=0;i<tp.count;i++){ tv.fromBufferAttribute(tp,i); const ang=Math.atan2(tv.y,tv.x), rad=Math.hypot(tv.x,tv.y), out=Math.max(0,(rad-.3)/.115);   // tread blocks on the outer half

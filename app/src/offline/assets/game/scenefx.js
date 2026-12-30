@@ -30,10 +30,11 @@ export class SceneFX {
     this.mat = new THREE.ShaderMaterial({
       uniforms: { tH: { value: null }, uUseTex: { value: 1 }, uRes: { value: new THREE.Vector2() }, uCells: { value: new THREE.Vector2(8, 8) }, uMode: { value: 0 },
         uTexAmt: { value: 1 }, uNoise: { value: .1 }, uFine: { value: .05 }, uStrength: { value: 1 }, uAo: { value: 1 }, uAoR: { value: 4 },
-        uRough: { value: .85 }, uRoughVar: { value: .2 }, uRoughH: { value: 0 }, uMetal: { value: 1 } },
+        uRough: { value: .85 }, uRoughVar: { value: .2 }, uRoughH: { value: 0 }, uMetal: { value: 1 },
+        tN: { value: null }, tA: { value: null }, uBase: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uOff: { value: new THREE.Vector2() } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: `precision highp float; varying vec2 vUv;
-        uniform sampler2D tH; uniform float uUseTex, uTexAmt, uNoise, uFine, uStrength, uAo, uAoR, uRough, uRoughVar, uRoughH, uMetal; uniform int uMode; uniform vec2 uRes, uCells;
+        uniform sampler2D tH; uniform float uUseTex, uTexAmt, uNoise, uFine, uStrength, uAo, uAoR, uRough, uRoughVar, uRoughH, uMetal; uniform int uMode; uniform vec2 uRes, uCells, uTile, uOff; uniform sampler2D tN, tA; uniform float uBase;
         ${NOISE}
         // the surface's height at a point: the painted height picture + coarse and fine procedural grain
         float H(vec2 uv){
@@ -41,11 +42,15 @@ export class SceneFX {
           if(uUseTex > .5){ vec3 c = texture2D(tH, uv).rgb; h = dot(c, vec3(.299, .587, .114)); }
           return h * uTexAmt + (fbm(uv * uCells, uCells) - .5) * uNoise + (fbm(uv * uCells * 8. + 3.7, uCells * 8.) - .5) * uFine;
         }
+        // where a scanned material is given, it supplies the relief; the height picture adds cracks and the like on top.
+        // Bluish areas of the height picture (blue well above red) are "not this material" - e.g. a concrete footing.
+        float baseMask(vec2 uv){ if(uBase < .5) return 0.; if(uUseTex < .5) return 1.; vec3 c = texture2D(tH, uv).rgb; return 1. - clamp((c.b - c.r) * 5., 0., 1.); }
         void main(){
-          vec2 px = 1. / uRes;
+          vec2 px = 1. / uRes, buv = vUv * uTile + uOff; float bm = baseMask(vUv);
           if(uMode == 0){                                   // tangent-space normal map
             float l = H(vUv - vec2(px.x, 0.)), r = H(vUv + vec2(px.x, 0.)), d = H(vUv - vec2(0., px.y)), u = H(vUv + vec2(0., px.y));
             vec3 n = normalize(vec3((l - r) * uStrength, (d - u) * uStrength, 1.));
+            if(bm > 0.){ vec3 b = texture2D(tN, buv).xyz * 2. - 1.; n = normalize(vec3(n.xy + b.xy * bm, mix(1., b.z, bm) * n.z)); }
             gl_FragColor = vec4(n * .5 + .5, 1.);
           } else {                                          // R = ambient occlusion, G = roughness, B = metalness
             float h = H(vUv), acc = 0.;
@@ -53,6 +58,7 @@ export class SceneFX {
               acc += max(0., H(vUv + o) - h) + .5 * max(0., H(vUv + o * 2.5) - h); }
             float ao = clamp(1. - acc * uAo * .35, 0., 1.);
             float rough = clamp(uRough + (fbm(vUv * uCells * 2. + 9.1, uCells * 2.) - .5) * uRoughVar + (h - .5) * uRoughH, .05, 1.);
+            if(bm > 0.){ vec3 arm = texture2D(tA, buv).rgb; ao *= mix(1., arm.r, bm); rough = mix(rough, clamp(arm.g + (rough - uRough) * .5, .05, 1.), bm); }
             gl_FragColor = vec4(ao, rough, uMetal, 1.);
           }
         }` });
@@ -63,7 +69,7 @@ export class SceneFX {
   // Bake a normal map and an AO/roughness/metal map from a height picture (or from noise alone).
   //  sizeM  real size of one copy of the texture, in metres      depth  how deep the relief is, in metres
   //  cell   size of the coarse noise features, in metres         noise/fine  how much procedural grain to add
-  derive(src, { sizeM = [1, 1], res = null, depth = .003, tex = 1, noise = .08, fine = .05, cell = .3, rough = .85, roughVar = .2, roughH = 0, ao = 1, metal = 0, key = null, repeat = null } = {}) {
+  derive(src, { sizeM = [1, 1], res = null, depth = .003, tex = 1, noise = .08, fine = .05, cell = .3, rough = .85, roughVar = .2, roughH = 0, ao = 1, metal = 0, key = null, repeat = null, base = null } = {}) {
     const id = key || (src ? src.uuid : null); if (id && this.cache.has(id)) return this.cache.get(id);
     const img = src && src.image; let w = res ? res[0] : img ? img.width : 512, h = res ? res[1] : img ? img.height : 512;
     const k = Math.min(1, this.maxSize / Math.max(w, h)); w = Math.max(4, Math.round(w * k)); h = Math.max(4, Math.round(h * k));
@@ -74,11 +80,12 @@ export class SceneFX {
     u.tH.value = src; u.uUseTex.value = src ? 1 : 0; u.uRes.value.set(w, h);
     u.uCells.value.set(Math.max(1, Math.round(sizeM[0] / cell)), Math.max(1, Math.round(sizeM[1] / cell)));
     u.uTexAmt.value = tex; u.uNoise.value = noise; u.uFine.value = fine; u.uStrength.value = depth * ppm * .5; u.uAo.value = ao * Math.max(1, depth * ppm * .6); u.uAoR.value = Math.max(2, ppm * .012);
+    u.uBase.value = base ? 1 : 0; if (base) { u.tN.value = base.n; u.tA.value = base.a; u.uTile.value.set(sizeM[0] / base.tile, sizeM[1] / base.tile); u.uOff.value.set((base.origin?.[0] || 0) / base.tile, (base.origin?.[1] || 0) / base.tile); }
     u.uRough.value = rough; u.uRoughVar.value = roughVar; u.uRoughH.value = roughH; u.uMetal.value = 1;
     const prev = this.r.getRenderTarget();
     u.uMode.value = 0; this.r.setRenderTarget(nRT); this.r.render(this.scene, this.cam);
     u.uMode.value = 1; this.r.setRenderTarget(oRT); this.r.render(this.scene, this.cam);
-    this.r.setRenderTarget(prev); u.tH.value = null;
+    this.r.setRenderTarget(prev); u.tH.value = null; u.tN.value = null; u.tA.value = null;
     const out = { normal: nRT.texture, orm: oRT.texture, metal }; if (id) this.cache.set(id, out); return out;
   }
   apply(m, maps) {

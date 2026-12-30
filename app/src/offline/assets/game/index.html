@@ -8,11 +8,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0b0c0e">
 <title>The Bench</title>
-<meta name="bench-version" content="0.20.0">
+<meta name="bench-version" content="0.21.0">
 <link rel="preload" href="/fonts/mm.woff2" as="font" type="font/woff2" crossorigin>
 <script>window.BENCH_OFFLINE=true</script>
 <script type="importmap">{"imports":{"three":"/vendor/three/core/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
-<link rel="stylesheet" href="/style.css?v=0.20.0">
+<link rel="stylesheet" href="/style.css?v=0.21.0">
 <script>
   (function(){ var sent=0; function send(m,w){ if(window.__benchUp||sent++>3) return; try{ fetch('/api/client-error',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},
     body:JSON.stringify({msg:String(m).slice(0,300),where:w||'startup',version:(document.querySelector('meta[name=bench-version]')||{}).content||'',device:navigator.userAgent})}); }catch(e){} }
@@ -32,7 +32,7 @@
   <button id="playBtn"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>Play</button>
   <div id="titleMsg" class="hidden"></div>
   <div id="titleAnnounce" class="hidden"></div>
-  <div id="titleFoot">v0.20.0 · mbrew</div>
+  <div id="titleFoot">v0.21.0 · mbrew</div>
 </div>
 
 <!-- ============ APP ============ -->
@@ -104,7 +104,7 @@
         <button class="navItem" data-nav="crew"><span><i class="ico ln-lime"><svg viewBox="0 0 24 24"><path d="M12 2 3 6v6c0 5 4 9 9 10 5-1 9-5 9-10V6z"/></svg></i>Crew</span><small class="navBadge hidden" id="crewBadge"></small></button>
     <button class="navItem" data-nav="settings"><span><i class="ico ln-gray"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></i>Settings</span></button>
     <button class="navItem out" data-nav="logout"><span><i class="ico ln-red"><svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></i>Log out</span></button>
-    <div class="ver">The Bench · v0.20.0</div>
+    <div class="ver">The Bench · v0.21.0</div>
   </nav>
 
   <!-- Painting toolbar -->
@@ -205,6 +205,6 @@
   <button class="btn small primary" id="updNow">Update</button>
 </div>
 
-<script type="module" src="/app.js?v=0.20.0"></script>
+<script type="module" src="/app.js?v=0.21.0"></script>
 </body>
 </html>

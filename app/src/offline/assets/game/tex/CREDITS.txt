@@ -1,0 +1,4 @@
+Textures in this folder are from Poly Haven (https://polyhaven.com), released under CC0 (public domain):
+  brick  = brick_wall_006          mud    = brown_mud_leaves_01     conc = concrete_floor_worn_001
+  conc2  = concrete_floor_02       planks = weathered_brown_planks
+_d = colour, _n = normal (OpenGL), _a = ambient occlusion / roughness / metalness packed in R / G / B
