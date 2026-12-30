@@ -1,8 +1,8 @@
 // The Bench — client v0.2
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PaintGPU, CAP_PHYS } from './paint.js?v=0.21.0';
-import { SceneFX, makeNoise, weather, rbox, sweepX, rock } from './scenefx.js?v=0.21.0';
+import { PaintGPU, CAP_PHYS } from './paint.js?v=0.22.0';
+import { SceneFX, makeNoise, weather, rbox, sweepX, rock } from './scenefx.js?v=0.22.0';
 
 /* =====================================================================
    DATA
@@ -127,12 +127,15 @@ const view=$('#view');
 let renderer, scene, camera, dio=null, surfaces=[], solids=[], bases=[];
 const CAM={x:0,y:2,z:8.6,minZ:.45,maxZ:10,fov:45};
 
+// fill a canvas with a scanned material at s pixels per metre, starting from the top-left corner
+function phFill(g,P,s,w,h,alpha=1){ const k=s*P.m/P.img.width; g.save(); g.globalAlpha=alpha; g.scale(k,k); g.fillStyle=g.createPattern(P.img,'repeat'); g.fillRect(0,0,w/k+1,h/k+1); g.restore(); }
 function tileTexture(wM,hM,{band=true,sign=false}={}){
-  const s=128, c=document.createElement('canvas'); c.width=Math.round(wM*s); c.height=Math.round(hM*s);
+  const TP=PHI.tile, s=TP?176:128, c=document.createElement('canvas'); c.width=Math.round(wM*s); c.height=Math.round(hM*s);
   const g=c.getContext('2d');
   g.fillStyle='#8f8a7c'; g.fillRect(0,0,c.width,c.height);
   const tw=.15*s, th=.075*s;
-  for(let y=0,row=0;y<c.height;y+=th,row++) for(let x=(row%2?-tw/2:0);x<c.width;x+=tw){
+  if(TP) phFill(g,TP,s,c.width,c.height);                                   // scanned glazed tile
+  else for(let y=0,row=0;y<c.height;y+=th,row++) for(let x=(row%2?-tw/2:0);x<c.width;x+=tw){
     const v=225+Math.random()*18|0, t=Math.random()*8|0; g.fillStyle=`rgb(${v},${v-8-t},${v-38-t})`; g.fillRect(x+1.5,y+1.5,tw-3,th-3);
   }
   if(band){
@@ -173,8 +176,8 @@ function M(p,hint={}){ const m=new THREE.MeshStandardMaterial({roughness:hint.ro
 /* Real scanned materials (Poly Haven, CC0 — see /tex/CREDITS.txt): colour, normal and AO/roughness/metal pictures.
    m = how many metres one copy of the picture covers. Each spot loads only the sets it uses; if a set can't be
    loaded the spot falls back to its drawn material. */
-const PH={brick:{m:2.5},mud:{m:3.5},conc:{m:3},conc2:{m:2.4},planks:{m:1.8}}, PHI={};
-const SPOT_TEX={'lot-1':['brick','mud','conc2'],'subway-1':['conc','planks'],'train-1':['conc']};
+const PH={brick:{m:2.5},mud:{m:3.5},conc:{m:3},conc2:{m:2.4},planks:{m:1.8},tile:{m:1.3},flute:{m:.7},pmetal:{m:1.6,lin:true}}, PHI={};
+const SPOT_TEX={'lot-1':['brick','mud','conc2'],'subway-1':['conc','planks','tile'],'train-1':['conc','tile','flute'],'container-1':['pmetal'],'truck-1':['pmetal']};
 const loadImg=src=>new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=src; });
 async function loadPH(names){ await Promise.all(names.map(async n=>{ if(PHI[n]) return;
   try{ const [d,nn,a]=await Promise.all(['d','n','a'].map(k=>loadImg(`/tex/${n}_${k}.jpg`)));
@@ -182,7 +185,7 @@ async function loadPH(names){ await Promise.all(names.map(async n=>{ if(PHI[n]) 
     // the AO channel on its own (lifted a little), for shading joints through painted-over patches
     const ao=document.createElement('canvas'); ao.width=a.width; ao.height=a.height; const ag=ao.getContext('2d'); ag.drawImage(a,0,0);
     const id=ag.getImageData(0,0,ao.width,ao.height), px=id.data; for(let i=0;i<px.length;i+=4){ const v=95+px[i]*.63; px[i]=px[i+1]=px[i+2]=v; } ag.putImageData(id,0,0);
-    PHI[n]={img:d,ao,d:mk(d,true),n:mk(nn,false),a:mk(a,false),m:PH[n].m}; }catch{} })); }
+    PHI[n]={img:d,ao,d:mk(d,!PH[n].lin),n:mk(nn,false),a:mk(a,false),m:PH[n].m}; }catch{} })); }
 const phTex=(t,rx,ry)=>{ const x=t.clone(); x.repeat.set(rx,ry); x.needsUpdate=true; return x; };
 // a material made straight from a scanned set, repeated rx × ry times across the mesh
 function phMat(name,rx,ry,fallback,extra={}){ const P=PHI[name]; if(!P) return fallback();
@@ -265,7 +268,7 @@ function buildSubway(){
   const add=(geo,mat,solid=true)=>{const m=new THREE.Mesh(geo,mat); dio.add(m); if(solid){ solids.push(m); bases.push(m); } return m;};
   const cos=Math.cos(35*Math.PI/180), sin=Math.sin(35*Math.PI/180), g=Q.geo;
   // glazed tile: glossy faces, rough recessed grout
-  const tile={depth:.0035,rough:.34,roughH:-.4,roughVar:.18,cell:.35,noise:.025,fine:.03,ao:1.3}, wallOpt={dry:14,drip:1.3,gloss:.04,pbr:tile};
+  const TP=PHI.tile, tile={depth:TP?.0012:.0035,rough:.34,roughH:-.4,roughVar:.18,cell:.35,noise:.025,fine:.03,ao:1.3,...(TP?{base:{n:TP.n,a:TP.a,tile:TP.m,origin:[0,-4]}}:{})}, wallOpt={dry:14,drip:1.3,gloss:.04,pbr:tile};
   const backTex=tileTexture(8,4,{sign:true}); const back=add(new THREE.PlaneGeometry(8,4),M({map:backTex})); back.position.set(0,2,0); addSurface('back',8,4,back,backTex,wallOpt);
   const rTex=tileTexture(3,4); const right=add(new THREE.PlaneGeometry(3,4),M({map:rTex})); right.rotation.y=-35*Math.PI/180; right.position.set(4+1.5*cos,2,1.5*sin); addSurface('right',3,4,right,rTex,wallOpt);
   const lTex=tileTexture(3,4); const left=add(new THREE.PlaneGeometry(3,4),M({map:lTex})); left.rotation.y=35*Math.PI/180; left.position.set(-4-1.5*cos,2,1.5*sin); addSurface('left',3,4,left,lTex,wallOpt);
@@ -1540,8 +1543,10 @@ function trainSideCanvas(x0,x1,ppm,bump){
   const wins=[]; const edges=[0,...doors.flatMap(d=>[d-dw/2,d+dw/2]),T.L];
   for(let i=0;i<edges.length;i+=2){ const a=edges[i]+.18, b=edges[i+1]-.18, span=b-a; if(span<.6) continue;
     const n=span>2.4?2:1, gap=.16, w=(span-gap*(n-1))/n; for(let k=0;k<n;k++) wins.push([a+k*(w+gap),w]); }
+  const FL=PHI.flute, BELT=.62;       // fluted stainless below the belt line, between the doors
   if(bump){
     g.fillStyle='#808080'; g.fillRect(0,0,c.width,c.height);
+    if(FL){ g.fillStyle='rgb(118,118,200)'; g.fillRect(0,0,c.width,Y(BELT)); for(const d of doors) g.fillRect(...R(d-dw/2,0,dw,dh)); }   // bluish = smooth panel, no fluting
     g.strokeStyle='#4a4a4a'; g.lineWidth=Math.max(2,.012*ppm);
     for(const d of doors){ g.strokeRect(...R(d-dw/2,0,dw,dh)); g.beginPath(); g.moveTo(X(d),Y(0)); g.lineTo(X(d),Y(dh)); g.stroke(); }
     for(const [x,w] of wins){ rr(x,.86,w,.9,.07); g.stroke(); }
@@ -1555,6 +1560,9 @@ function trainSideCanvas(x0,x1,ppm,bump){
   g.fillStyle=gr; g.fillRect(0,0,c.width,c.height);
   for(let i=0;i<c.width*1.4;i++){ g.fillStyle=`rgba(${Math.random()<.5?255:40},${Math.random()<.5?255:40},${Math.random()<.5?255:45},${Math.random()*.05})`; g.fillRect(Math.random()*c.width,0,1,c.height); }
   for(let i=0;i<10;i++){ const x=Math.random()*c.width, w=(.3+Math.random()*1.2)*ppm; gr=g.createLinearGradient(x,0,x+w,0); gr.addColorStop(0,'rgba(255,255,255,0)'); gr.addColorStop(.5,`rgba(255,255,255,${.04+Math.random()*.06})`); gr.addColorStop(1,'rgba(255,255,255,0)'); g.fillStyle=gr; g.fillRect(x,0,w,c.height); }
+  if(FL){ const k=ppm*FL.m/FL.img.width; g.save(); g.beginPath(); g.rect(0,Y(BELT),c.width,c.height-Y(BELT)); g.clip();
+    g.globalCompositeOperation='multiply'; g.globalAlpha=.8; g.translate(X(0),c.height); g.scale(k,k); g.fillStyle=g.createPattern(FL.img,'repeat'); g.fillRect(-1e5,-1e5,2e5,2e5); g.restore();
+    g.fillStyle='rgba(255,255,255,.16)'; g.fillRect(0,Y(BELT),c.width,c.height-Y(BELT)); }
   // panel seams + rivet lines
   g.strokeStyle='rgba(40,42,44,.55)'; g.lineWidth=Math.max(1.5,.006*ppm);
   for(const y of [.62,2.18]){ g.beginPath(); g.moveTo(0,Y(y)); g.lineTo(c.width,Y(y)); g.stroke(); }
@@ -1594,7 +1602,8 @@ function trainWallTex(){   // the far wall across the tracks: cream tile with ma
   const s=96, wM=48, hM=5, c=document.createElement('canvas'); c.width=wM*s; c.height=hM*s; const g=c.getContext('2d');
   g.fillStyle='#8f8a7c'; g.fillRect(0,0,c.width,c.height);
   const tw=.15*s, th=.075*s;
-  for(let y=0,row=0;y<c.height;y+=th,row++) for(let x=(row%2?-tw/2:0);x<c.width;x+=tw){ const v=222+Math.random()*16|0; g.fillStyle=`rgb(${v},${v-10},${v-34})`; g.fillRect(x+1,y+1,tw-2,th-2); }
+  if(PHI.tile) phFill(g,PHI.tile,s,c.width,c.height);
+  else for(let y=0,row=0;y<c.height;y+=th,row++) for(let x=(row%2?-tw/2:0);x<c.width;x+=tw){ const v=222+Math.random()*16|0; g.fillStyle=`rgb(${v},${v-10},${v-34})`; g.fillRect(x+1,y+1,tw-2,th-2); }
   for(let x=1.5;x<wM;x+=4.2){ const px=x*s, py=1.25*s, w=.95*s, h=.42*s;
     g.fillStyle='#5a1a17'; g.fillRect(px,py,w,h); g.strokeStyle='#c8b27a'; g.lineWidth=3; g.strokeRect(px+4,py+4,w-8,h-8);
     g.fillStyle='#efe6cf'; g.font=`bold ${h*.62}px Helvetica, Arial, sans-serif`; g.textAlign='center'; g.textBaseline='middle'; g.fillText('181',px+w/2,py+h/2+2); }
@@ -1629,7 +1638,9 @@ function buildTrain(){
     for(let i=0;i<T.segs;i++){
       const m=add(new THREE.PlaneGeometry(segW,H),M({map:sideTex[i]},skin),paintable);
       m.position.set(cx-T.L/2+segW*(i+.5),yc,0);
-      if(paintable) addSurface('train_'+'abc'[i],segW,H,m,bumpTex[i],{dry:16,drip:1.45,gloss:.06,pbr:skin});
+      const FL=PHI.flute, sk=FL?{...skin,key:'train-side-'+i,base:{n:FL.n,a:FL.a,tile:FL.m,origin:[i*segW,0],rough:.62}}:skin;
+      if(paintable) addSurface('train_'+'abc'[i],segW,H,m,bumpTex[i],{dry:16,drip:1.45,gloss:.06,pbr:sk});
+      else if(FL) fx.apply(m.material,fx.derive(bumpTex[i],{sizeM:[segW,H],...sk}));        // the other cars reuse the same baked maps
     }
     for(const e of [-1,1]){   // car ends: end door window + (cab end) the A sign
       const end=add(new THREE.PlaneGeometry(.7,1.1),M({color:'#1a1d20'}),false);
@@ -1893,7 +1904,8 @@ async function buildContainer(variant){
   let root; try{ root=await loadGLB('/models/container.glb'); }catch(e){ toast('Couldn’t load the container'); return; }
   root.scale.setScalar(.01);   // model is in centimetres
   const body=(DIORAMAS['container-1'].variants[variant]||DIORAMAS['container-1'].variants.red)[1];
-  root.traverse(o=>{ if(o.isMesh&&o.material){ const alum=/alum/i.test(o.material.name||''); o.material=weather(M({color:new THREE.Color(alum?'#9a9ea2':body)},{metal:alum?.75:.3,rough:alum?.4:.55,env:1}),{scale:.01,grime:alum?.2:.45,bump:.7}); } });
+  root.updateMatrixWorld(true); const ws=new THREE.Vector3();
+  root.traverse(o=>{ if(o.isMesh&&o.material){ const alum=/alum/i.test(o.material.name||''); o.getWorldScale(ws); o.material=weather(M({color:new THREE.Color(alum?'#9a9ea2':body)},{metal:alum?.75:.3,rough:alum?.4:.55,env:1}),{scale:.01,grime:alum?.2:.45,bump:.7,scan:alum?null:PHI.pmetal,scanScale:ws.x}); } });
   dio.userData.env=.8;
   setupModel(root);
   addModelSurfaces(root,'container',['front','left','right']);
@@ -1901,8 +1913,10 @@ async function buildContainer(variant){
 async function buildTruck(){
   scene.background=new THREE.Color('#121214');
   let root; try{ root=await loadGLB('/models/truck.glb'); }catch(e){ toast('Couldn’t load the truck'); return; }
-  root.traverse(o=>{ if(o.isMesh&&o.material){ const map=o.material.map; if(map) map.colorSpace=THREE.SRGBColorSpace;
-    o.material=M({map:map||null,color:map?0xffffff:0xdddddd,side:THREE.DoubleSide},{rough:.6,metal:.12,depth:.002,noise:.04,fine:.06,sizeM:[2.5,2.5],env:.6}); } });
+  root.updateMatrixWorld(true); const ws=new THREE.Vector3();
+  root.traverse(o=>{ if(o.isMesh&&o.material){ const map=o.material.map; if(map) map.colorSpace=THREE.SRGBColorSpace; o.getWorldScale(ws);
+    o.material=M({map:map||null,color:map?0xffffff:0xdddddd,side:THREE.DoubleSide},{rough:.6,metal:.12,depth:.002,noise:.04,fine:.06,sizeM:[2.5,2.5],env:.6});
+    if(PHI.pmetal) weather(o.material,{scale:1,grime:0,bump:0,scan:PHI.pmetal,scanScale:ws.x,scanColor:.45,scanMask:true,keepBake:true}); } });
   dio.userData.env=.8;   // some of the model's wheel faces point inward; draw both sides so you see the tyre's outside, not its inside
   // the flat, door-less side of the cargo box faces you (cab on the left, cargo doors on the right)
   root.rotation.y=Math.PI/2;

@@ -31,10 +31,10 @@ export class SceneFX {
       uniforms: { tH: { value: null }, uUseTex: { value: 1 }, uRes: { value: new THREE.Vector2() }, uCells: { value: new THREE.Vector2(8, 8) }, uMode: { value: 0 },
         uTexAmt: { value: 1 }, uNoise: { value: .1 }, uFine: { value: .05 }, uStrength: { value: 1 }, uAo: { value: 1 }, uAoR: { value: 4 },
         uRough: { value: .85 }, uRoughVar: { value: .2 }, uRoughH: { value: 0 }, uMetal: { value: 1 },
-        tN: { value: null }, tA: { value: null }, uBase: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uOff: { value: new THREE.Vector2() } },
+        tN: { value: null }, tA: { value: null }, uBase: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, uOff: { value: new THREE.Vector2() }, uBaseR: { value: 1 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: `precision highp float; varying vec2 vUv;
-        uniform sampler2D tH; uniform float uUseTex, uTexAmt, uNoise, uFine, uStrength, uAo, uAoR, uRough, uRoughVar, uRoughH, uMetal; uniform int uMode; uniform vec2 uRes, uCells, uTile, uOff; uniform sampler2D tN, tA; uniform float uBase;
+        uniform sampler2D tH; uniform float uUseTex, uTexAmt, uNoise, uFine, uStrength, uAo, uAoR, uRough, uRoughVar, uRoughH, uMetal; uniform int uMode; uniform vec2 uRes, uCells, uTile, uOff; uniform sampler2D tN, tA; uniform float uBase, uBaseR;
         ${NOISE}
         // the surface's height at a point: the painted height picture + coarse and fine procedural grain
         float H(vec2 uv){
@@ -58,7 +58,7 @@ export class SceneFX {
               acc += max(0., H(vUv + o) - h) + .5 * max(0., H(vUv + o * 2.5) - h); }
             float ao = clamp(1. - acc * uAo * .35, 0., 1.);
             float rough = clamp(uRough + (fbm(vUv * uCells * 2. + 9.1, uCells * 2.) - .5) * uRoughVar + (h - .5) * uRoughH, .05, 1.);
-            if(bm > 0.){ vec3 arm = texture2D(tA, buv).rgb; ao *= mix(1., arm.r, bm); rough = mix(rough, clamp(arm.g + (rough - uRough) * .5, .05, 1.), bm); }
+            if(bm > 0.){ vec3 arm = texture2D(tA, buv).rgb; ao *= mix(1., arm.r, bm); rough = mix(rough, clamp(arm.g * uBaseR + (rough - uRough) * .5, .05, 1.), bm); }
             gl_FragColor = vec4(ao, rough, uMetal, 1.);
           }
         }` });
@@ -80,7 +80,7 @@ export class SceneFX {
     u.tH.value = src; u.uUseTex.value = src ? 1 : 0; u.uRes.value.set(w, h);
     u.uCells.value.set(Math.max(1, Math.round(sizeM[0] / cell)), Math.max(1, Math.round(sizeM[1] / cell)));
     u.uTexAmt.value = tex; u.uNoise.value = noise; u.uFine.value = fine; u.uStrength.value = depth * ppm * .5; u.uAo.value = ao * Math.max(1, depth * ppm * .6); u.uAoR.value = Math.max(2, ppm * .012);
-    u.uBase.value = base ? 1 : 0; if (base) { u.tN.value = base.n; u.tA.value = base.a; u.uTile.value.set(sizeM[0] / base.tile, sizeM[1] / base.tile); u.uOff.value.set((base.origin?.[0] || 0) / base.tile, (base.origin?.[1] || 0) / base.tile); }
+    u.uBase.value = base ? 1 : 0; u.uBaseR.value = base?.rough ?? 1; if (base) { u.tN.value = base.n; u.tA.value = base.a; u.uTile.value.set(sizeM[0] / base.tile, sizeM[1] / base.tile); u.uOff.value.set((base.origin?.[0] || 0) / base.tile, (base.origin?.[1] || 0) / base.tile); }
     u.uRough.value = rough; u.uRoughVar.value = roughVar; u.uRoughH.value = roughH; u.uMetal.value = 1;
     const prev = this.r.getRenderTarget();
     u.uMode.value = 0; this.r.setRenderTarget(nRT); this.r.render(this.scene, this.cam);
@@ -154,12 +154,16 @@ export class SceneFX {
 
 /* ---------------------------------------------------------------- weathering for models that have no texture coordinates:
    3-D procedural noise in the model's own space drives grime, roughness and fine surface relief */
-export function weather(m, { scale = 1, grime = .35, bump = .5, tint = '#3a2a1e' } = {}) {
-  m.userData.weathered = true; const tc = new THREE.Color(tint);
+// scan: a scanned material ({d, n, a, m} - detail colour stored as ratio x .5, normal, AO/rough/metal, tile size in metres) laid on from
+// three sides, so models with no usable texture layout still get real chips, scratches and roughness.
+export function weather(m, { scale = 1, grime = .35, bump = .5, tint = '#3a2a1e', scan = null, scanColor = 1, scanMask = false, scanBump = 1, scanScale = 1, keepBake = false } = {}) {
+  if (!keepBake) m.userData.weathered = true; const tc = new THREE.Color(tint);
   m.onBeforeCompile = sh => {
     sh.uniforms.uWScale = { value: scale }; sh.uniforms.uWGrime = { value: grime }; sh.uniforms.uWBump = { value: bump }; sh.uniforms.uWTint = { value: tc };
-    sh.vertexShader = 'varying vec3 vObjPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vObjPos = position;');
-    sh.fragmentShader = `varying vec3 vObjPos; uniform float uWScale, uWGrime, uWBump; uniform vec3 uWTint;
+    if (scan) { sh.uniforms.tSD = { value: scan.d }; sh.uniforms.tSN = { value: scan.n }; sh.uniforms.tSA = { value: scan.a }; sh.uniforms.uSTile = { value: scanScale / scan.m }; sh.uniforms.uSCol = { value: scanColor }; sh.uniforms.uSMask = { value: scanMask ? 1 : 0 }; sh.uniforms.uSBump = { value: scanBump }; }
+    sh.vertexShader = 'varying vec3 vObjPos; varying vec3 vObjNrm; varying mat3 vNM;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vObjPos = position; vObjNrm = normal; vNM = normalMatrix;');
+    sh.fragmentShader = `varying vec3 vObjPos; varying vec3 vObjNrm; varying mat3 vNM; uniform float uWScale, uWGrime, uWBump; uniform vec3 uWTint;
+      ${scan ? 'uniform sampler2D tSD, tSN, tSA; uniform float uSTile, uSCol, uSMask, uSBump; vec3 wSP, wSW, wSA; float wSM;' : ''}
       float wh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       float wn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
         return mix(mix(mix(wh(i), wh(i+vec3(1,0,0)), f.x), mix(wh(i+vec3(0,1,0)), wh(i+vec3(1,1,0)), f.x), f.y),
@@ -168,18 +172,27 @@ export function weather(m, { scale = 1, grime = .35, bump = .5, tint = '#3a2a1e'
       float wGrimeV, wFineV;\n` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 wp = vObjPos * uWScale;
+        ${scan ? `wSP = vObjPos * uSTile; wSW = pow(abs(normalize(vObjNrm)), vec3(4.)); wSW /= (wSW.x + wSW.y + wSW.z);
+        wSM = uSMask > .5 ? smoothstep(.22, .5, dot(diffuseColor.rgb, vec3(.333))) : 1.;
+        vec3 wSD = texture2D(tSD, wSP.zy).rgb * wSW.x + texture2D(tSD, wSP.xz).rgb * wSW.y + texture2D(tSD, wSP.xy).rgb * wSW.z;
+        wSA = texture2D(tSA, wSP.zy).rgb * wSW.x + texture2D(tSA, wSP.xz).rgb * wSW.y + texture2D(tSA, wSP.xy).rgb * wSW.z;
+        diffuseColor.rgb *= mix(vec3(1.), min(wSD * 2., vec3(2.2)), uSCol * wSM) * mix(1., wSA.r, .6 * wSM);` : ''}
         wGrimeV = smoothstep(.45, .8, wfbm(wp * vec3(1.6, .5, 1.6)));            // streaky: stretched down the surface
         wFineV = wfbm(wp * 22.);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uWTint * 2.2, wGrimeV * uWGrime);
         diffuseColor.rgb *= .9 + .2 * wfbm(wp * 3.);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        ${scan ? 'roughnessFactor = mix(roughnessFactor, clamp(wSA.g, .05, 1.), .75 * wSM);' : ''}
         roughnessFactor = clamp(roughnessFactor + (wFineV - .5) * .35 + wGrimeV * uWGrime * .5, .05, 1.);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { float hh = wFineV * uWBump * .0025; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); float hx = dFdx(hh), hy = dFdy(hh);
           vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
-          normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2)); }`);
+          normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2)); }
+        ${scan ? `{ vec3 a = texture2D(tSN, wSP.zy).xyz * 2. - 1., b = texture2D(tSN, wSP.xz).xyz * 2. - 1., c = texture2D(tSN, wSP.xy).xyz * 2. - 1.;
+          vec3 dl = wSW.x * vec3(0., a.y, a.x) + wSW.y * vec3(b.x, 0., b.y) + wSW.z * vec3(c.x, c.y, 0.);
+          normal = normalize(normal + (vNM * dl) / length(vNM[0]) * uSBump * wSM * (gl_FrontFacing ? 1. : -1.)); }   // the normal matrix carries the model's scale: divide it out` : ''}`);
   };
-  m.customProgramCacheKey = () => 'benchweather';
+  m.customProgramCacheKey = () => 'benchweather' + (scan ? 'S' : '');
   return m;
 }
 

@@ -1,4 +1,6 @@
 Textures in this folder are from Poly Haven (https://polyhaven.com), released under CC0 (public domain):
   brick  = brick_wall_006          mud    = brown_mud_leaves_01     conc = concrete_floor_worn_001
   conc2  = concrete_floor_02       planks = weathered_brown_planks
+  tile   = long_white_tiles (turned 90 degrees)                     flute = corrugated_iron (turned 90 degrees)
+  pmetal = green_metal_rust (colour stored as detail relative to the base paint, so any body colour can be used)
 _d = colour, _n = normal (OpenGL), _a = ambient occlusion / roughness / metalness packed in R / G / B
